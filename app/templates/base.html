@@ -5,17 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Project{% endblock %}</title>
 <style>
-  :root { --bg: #ffffff; --fg: #1d1f23; --muted: #5f6672; --line: #d9dce1; --soft: #f3f4f6;
-          --accent: #2754c5; --agent: #eef3ff; --outside: #fff6e6; --error: #b42318; }
+  :root { --bg: #ffffff; --fg: #1d1f23; --muted: #5f6672; --line: #e3e5e8; --soft: #f4f5f7;
+          --accent: #2754c5; --agent: #eef3ff; --outside: #fff6e6; --error: #b42318; --ok: #1a7f37;
+          --user: #2754c5; --user-fg: #ffffff; --card: #ffffff; --shadow: 0 1px 3px rgba(16,24,40,.08); }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #16181c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #343840; --soft: #1f2227;
-            --accent: #8fb0ff; --agent: #1e2a44; --outside: #3a2f1c; --error: #ff8a80; }
+    :root { --bg: #16181c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #30343b; --soft: #1f2227;
+            --accent: #8fb0ff; --agent: #1e2a44; --outside: #3a2f1c; --error: #ff8a80; --ok: #6fdd8b;
+            --user: #3b5fc9; --user-fg: #ffffff; --card: #1c1f24; --shadow: none; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
-  nav { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  nav a { color: var(--muted); text-decoration: none; }
-  nav a.here { color: var(--fg); font-weight: 600; }
+  nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 16px;
+        border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 5; }
+  nav .brand { font-weight: 700; color: var(--fg); margin-right: 14px; text-decoration: none; }
+  nav .brand span { color: var(--accent); }
+  nav a { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 8px; }
+  nav a:hover { background: var(--soft); color: var(--fg); }
+  nav a.here { color: var(--fg); font-weight: 600; background: var(--soft); }
+  nav .more { margin-left: auto; display: flex; align-items: center; gap: 2px; font-size: 13px; }
+  nav .more-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }
+  nav .more a { padding: 4px 8px; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--soft);
+           color: var(--muted); white-space: nowrap; }
+  .badge.open { background: var(--agent); color: var(--accent); }
+  .badge.wait { background: var(--outside); color: var(--fg); }
+  .badge.done { color: var(--ok); }
   main { max-width: 1100px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 1.4rem; margin: 8px 0 12px; }
   h2 { font-size: 1.1rem; margin: 22px 0 8px; }
@@ -29,8 +43,11 @@
   .error { color: var(--error); }
   textarea, input[type=text] { width: 100%; padding: 8px; font: inherit; color: var(--fg);
                                background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
-  button { padding: 7px 14px; font: inherit; border-radius: 6px; border: 1px solid var(--line);
+  button { padding: 7px 14px; font: inherit; border-radius: 8px; border: 1px solid var(--line);
            background: var(--soft); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
   .line { padding: 8px 10px; margin: 6px 0; border-radius: 6px; background: var(--soft); white-space: pre-wrap; }
   .line.reply { background: var(--agent); }
   .line.outside { background: var(--outside); }
@@ -40,19 +57,31 @@
   pre { background: var(--soft); padding: 10px; overflow-x: auto; }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 24px; }
   @media (max-width: 720px) { .split { grid-template-columns: minmax(0, 1fr); } }
+  .opsbar { padding: 8px 16px; font-size: 14px; border-bottom: 1px solid var(--line); }
+  .opsbar.alert { background: var(--outside); }
+  .opsbar.kill { background: #fdecea; color: #7a1d14; font-weight: 600; }
 </style>
 </head>
 <body>
+{% set ops = ops_banner() %}{% set ops_alerts = ops.ops_alerts %}{% set ops_kill = ops.ops_kill %}
 <nav>
-  <a href="/" class="{{ 'here' if page == 'home' }}">Home</a>
-  <a href="/console" class="{{ 'here' if page == 'console' }}">Console</a>
-  <a href="/queue" class="{{ 'here' if page == 'queue' }}">Queue</a>
-  <a href="/threads" class="{{ 'here' if page == 'threads' }}">Threads</a>
-  <a href="/approvals" class="{{ 'here' if page == 'approvals' }}">Approvals</a>
-  <a href="/traces" class="{{ 'here' if page in ('traces', 'trace') }}">Traces</a>
+  <a href="/" class="brand" title="Home: the distributors' requests">Sales <span>Analyst</span></a>
+  <a href="/" class="{{ 'here' if page == 'home' }}" title="The distributors' requests and the emails waiting for you to send. Everything here works without the agent.">Requests</a>
+  <a href="/console" class="{{ 'here' if page == 'console' }}" title="Chat with the analyst agent: give it a request, see its report, chart and draft, and ask follow-up questions.">Ask the analyst</a>
+  <a href="/query" class="{{ 'here' if page == 'query' }}" title="Look up any distributor's quarter yourself: revenue by product, the change from last quarter, and a chart.">Explore data</a>
+  <a href="/traces" class="{{ 'here' if page in ('traces', 'trace') }}" title="Every run and chat session, step by step: each tool call, model call and how it ended.">Run traces</a>
+  <span class="more">
+    <span class="more-label">More</span>
+    <a href="/threads" class="{{ 'here' if page == 'threads' }}" title="The distributors' email threads. You can also write as a distributor to try a conversation.">Threads</a>
+    <a href="/queue" class="{{ 'here' if page == 'queue' }}" title="Work waiting on someone. Used from Milestone 2.">Queue</a>
+    <a href="/approvals" class="{{ 'here' if page == 'approvals' }}" title="Actions waiting for your approval. Empty until Milestone 2: for now you send drafts yourself from Requests.">Approvals</a>
+    <a href="/ops" class="{{ 'here' if page == 'ops' }}" title="Operations: alerts, the release, rollback, the kill switch and spend per session.">Ops{% if ops_alerts %} ({{ ops_alerts|length }}){% endif %}</a>
+  </span>
 </nav>
-<main>
+{% if ops_kill %}<div class="opsbar kill">Kill switch engaged by {{ ops_kill.who }}{% if ops_kill.reason %}: {{ ops_kill.reason }}{% endif %}. Every tool call is refused. <a href="/ops">Ops</a></div>{% endif %}
+{% for a in ops_alerts or [] %}<div class="opsbar alert" data-alert="{{ a.id }}"><b>Alert: {{ a.title }}</b>{% if a.signals %} · {{ a.signals|join(' · ') }}{% endif %}<br>First action: {{ a.first_action }}</div>{% endfor %}
+{% block main %}<main>
 {% block content %}{% endblock %}
-</main>
+</main>{% endblock %}
 </body>
 </html>

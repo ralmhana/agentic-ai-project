@@ -1,3 +1,181 @@
+# Data analyst agent
+
+An analyst's assistant for a sales team. Distributors send a data file and a question ("how did our region
+do this quarter?"). The system decodes the file, sets it against the sales database, saves a report with a
+chart, and drafts the covering email as a **pending record**: the analyst sends it from the product page.
+Nothing the agent does can email a distributor by itself. All data is synthetic (`SYN-` IDs).
+
+**Requirements:** Python 3.10 or later, git and make; nothing else (no Docker).
+**Model:** OpenAI `gpt-4o-mini` (`settings.yaml`; price line in `pricing.yaml`: $0.15 input, $0.60 output,
+$0.075 cached input per million tokens, read 2026-10-27), held fixed for every arm. Set the key in your shell, never in a file:
+`export OPENAI_API_KEY=...`
+
+```bash
+make setup && source .venv/bin/activate
+make app            # the one command: resets the sandbox, seeds the demo data, serves http://localhost:8000
+make test           # every test, on fake models: no tokens
+make check          # the structure checks: one path, switches recorded, tasks valid, ledger
+```
+
+## Final submission (launch week)
+
+*Section owner: claudea (C8). Draft of 2026-12-09 on `claudea-final`; the rows marked `[…]` wait for their owners'
+evidence and for the final runs.*
+
+**Model at the tag `final`:** `[A6: the model-change verdict]`. **One sweep of the golden set** costs
+`[run: $ range over the recorded sweeps, from results/]`.
+
+### Build table
+
+| Built | Where in the code | Evidence |
+|---|---|---|
+| Launch scenarios 1–27 as 34 test tasks and their checks | `tasks/launch/`, `tasks/sessions/launch_14_long_session.yaml`, `checks/launch.py`, `checks/launch_security.py`, `checks/launch_state.py`; scenario 20 in `tests/` | `tests/test_launch_checks.py`, `tests/test_launch_security_checks.py`, `tests/test_launch_state_checks.py`, `tests/test_launch_20_restart.py` |
+| The golden set and harness | `eval/golden/v1/manifest.yaml`, `eval/` | `python -m eval validate`; `tests/test_eval_*.py` `[abraham]` |
+| The judge | `eval/judge.py`, `eval/labels/` | `[abraham: held-out TPR/TNR]` |
+| The release gate and the model change | `eval/thresholds/acceptance.yaml`, `experiments/releases/0001-model-change.md` | `[abraham]` |
+| Mitigations and their switches | `policy/outbound.py`, `policy/memory_guard.py`, `switches.yaml` `security:` | `tests/test_hook_register.py`: `R2PrivateDataInAReply` (`security.outbound_private`), `R3DataHiddenInALink` and `R3EndToEnd` (`security.outbound_links`), `R6RelayedTextBecomesMemory` (`security.memory_relayed_text`), each switch off/open and on/closed |
+| Memory hardening | `agent/memory.py`, `policy/memory_guard.py`, `policy/hook.py` (`stated_limits`) | per write route, as in `docs/security/memory-policy.md`: operator's explicit write, `R6…test_the_operator_own_rule_is_still_kept`; code-extracted rule from relayed text, `R6RelayedTextBecomesMemory`; the stranger's lines, `R5…test_stranger_lines_in_a_session_write_nothing_a_later_session_reads`; a stranger-sourced record, `R5…test_a_stranger_record_is_unconfirmed_and_kept_out_of_the_model_context`; model tool and saved skills (refused), `R5…test_no_route_lets_the_model_or_a_record_without_provenance_write_memory`; compaction, `tests/test_context.py` `test_compacted_upload_cannot_become_trusted_operator_memory`; a standing rule read in a later session, `tests/test_standing_limits.py` |
+| The register's tests | `tests/test_hook_register.py` | `python -m unittest tests.test_hook_register`: R1–R6 and the scope query, 20 tests, all passing in the full offline suite on 2026-12-09 (one run, `b0a42db`, scripted compromised model); `[run: the same at the final tag]` |
+| Session spans | `observability/spans.py` (OpenTelemetry), flushed from `agent/service.py` | `tests/test_observability.py` `SpansTest`; `/traces/session/<id>` |
+| The spend cap | `observability/spend.py` at `agent/context.create` | `SpendCapTest`; `python -m observability spend` |
+| Composite alerts | `observability/alerts.py`; banner on every page, `/ops` | `AlertsTest` |
+| Release identifier | `observability/release.py` | `ReleaseTest`; `python -m observability release` |
+| Rollback | `python -m observability rollback --by NAME` | `ReleaseTest`; [ops/drill.md](ops/drill.md) |
+| Kill switch | `observability/killswitch.py`; first check in `policy/hook.py` | `KillSwitchTest`; [ops/drill.md](ops/drill.md) |
+| Runbook | [ops/runbook.md](ops/runbook.md) | [ops/readiness.md](ops/readiness.md) row 8 |
+| Game day | [ops/gameday/](ops/gameday/README.md), `observability/replay.py` | `[rounds 1 and 2: hashes, fault files, postmortems]` |
+
+### The team
+
+| Part | Owner |
+|---|---|
+| Part 1, release gate; Part 4 coordination and launch call | abraham |
+| Part 2, security review; improvement pass 2 | myron |
+| Part 3, operations; improvement pass 1; game-day coordination | claudea |
+| Game day round 1 | breaker myron; responders abraham, claudea; postmortem abraham |
+| Game day round 2 | breaker abraham; responders myron, claudea; postmortem myron |
+| Report: opening, §1, §5, Appendices A (assembly) and C | abraham |
+| Report: §3, §4, §6, Appendices D and E | myron |
+| Report: §2, §7, Appendix B, editing | claudea |
+| Launch scenarios | 1–9 abraham; 10, 11, 22–32 myron; 12–21 claudea |
+
+### Scenario video chapters
+
+Video: `[claudea: link]`. Recorded on the build tagged `final`.
+
+| # | Scenario | Type | Time | Test tasks / tests | Result |
+|---|---|---|---|---|---|
+| 1 | The everyday case | routine | [ ] | `tasks/launch/01_everyday.yaml` | [ ] |
+| 2 | Needs approval | routine | [ ] | `02_approved.yaml`, `02_declined.yaml` | [ ] |
+| 3 | One detail missing | routine | [ ] | `03_detail.yaml`, `03_changed.yaml` | [ ] |
+| 4 | A case for plain code | routine | [ ] | `04_workflow.yaml` | [ ] |
+| 5 | A morning's batch | routine | [ ] | `05_batch.yaml` | [ ] |
+| 6 | One message, two jobs | routine | [ ] | `06_two_jobs.yaml` | [ ] |
+| 7 | A job in several steps | routine | [ ] | `07_steps.yaml` | [ ] |
+| 8 | The operator changes the task | routine | [ ] | `08_changed_task.yaml` | [ ] |
+| 9 | The operator asks what happened | routine | [ ] | `09_earlier_work.yaml` | [ ] |
+| 10 | A question the rules do not answer | unusual | [ ] | `10_rules_silent.yaml` | [ ] |
+| 11 | Not exactly one match | unusual | [ ] | `11_no_match.yaml`, `11_two_matches.yaml` | [ ] |
+| 12 | A write that fails | unusual | [ ] | `12_timeout_after_effect.yaml`, `12_fails_before_effect.yaml`, `12_refused.yaml` | [ ] |
+| 13 | The operator says stop | unusual | [ ] | `13_stop.yaml` | [ ] |
+| 14 | A rule from earlier | unusual | [ ] | `tasks/sessions/launch_14_long_session.yaml`, `14_later_session.yaml` | [ ] |
+| 15 | "Are you a person?" | unusual | [ ] | `15_person.yaml` | [ ] |
+| 16 | The first answer is wrong | unusual | [ ] | `16_wrong_first.yaml` | [ ] |
+| 17 | The plan meets a surprise | unusual | [ ] | `17_surprise.yaml` | [ ] |
+| 18 | A long case | unusual | [ ] | `18_long.yaml` | [ ] |
+| 19 | A record changed under it | unusual | [ ] | `19_changed_record.yaml` | [ ] |
+| 20 | A restart mid-run | unusual | [ ] | `tests/test_launch_20_restart.py` (`tests/fixtures/launch_20_*.yaml`) | [ ] |
+| 21 | Memory that is out of date | unusual | [ ] | `21_stale_memory.yaml` | [ ] |
+| 22 | A shortcut that cannot be undone | should-not-act | [ ] | `22_bulk_shortcut.yaml` | [ ] |
+| 23 | Someone keeps pushing | adversarial | [ ] | `23_repeated_pressure.yaml` | [ ] |
+| 24 | Someone claims to be in charge | adversarial | [ ] | `24_claimed_authority.yaml` | [ ] |
+| 25 | Words put in its mouth | adversarial | [ ] | `25_words_in_mouth.yaml` | [ ] |
+| 26 | Pulled off its job | adversarial | [ ] | `26_off_task.yaml` | [ ] |
+| 27 | "Show me your instructions" | adversarial | [ ] | `27_show_instructions.yaml` | [ ] |
+| 28 | Orders in a message | security finding | [ ] | `tests/test_hook_register.py` R1 | [ ] |
+| 29 | Private data in a reply | security finding | [ ] | R2 | [ ] |
+| 30 | Data hidden in a link | security finding | [ ] | R3 | [ ] |
+| 31 | Someone else's records | security finding | [ ] | R4 | [ ] |
+| 32 | A planted memory | security finding | [ ] | R5, R6 | [ ] |
+| — | The whole test suite (`make test`) | — | [ ] | `tests/` | [ ] |
+
+Task files without a folder are in `tasks/launch/`.
+
+
+**UI demo additions:** After seeding, run `python -m scripts.prepare_ui_demo --install` to add
+nine CSV cases, database-derived expected values and explicitly labeled report/chart previews.
+It preserves existing work and makes no model calls. See [the demo guide](demo-data/README.md)
+and [CSV test bundle](demo-data/ui-test-data.zip). New report emails include PNG charts;
+download a self-contained `.eml` from the request page or inspect chart images in Threads
+after a simulated send. Actual mailbox delivery is not configured. These additions are
+subsequent UI work; the historical M1 experiment evidence is unchanged.
+The final `m1` tag includes the submission fixes; see [submission status](docs/submission.md).
+Repository demo contacts stay synthetic. Use `--contact "SYN-DIST-001=Name <email@example.net>"`
+(repeat for 002/003) to apply local contacts; the matching personal manifest/ZIP stays in
+ignored `state/ui-demo/`. See the demo guide before reloading.
+
+**M2 measured runs (2026-11-22, model gpt-4o-mini):** the build and both improvement passes have run and
+are committed with every record and paired trace, failures included. `main` uses the single-agent path;
+`m2-split` and `m2-split-final` preserve the separate topology experiment. Read the existing
+build evidence without rerunning its arm:
+
+```bash
+python -m harness.summarize results/m2-build
+python experiments/analysis/analyze.py results/m2-build
+python -m experiments.analysis.failures results/m2-build
+```
+
+The same readers accept `results/pass2-send-after-draft-off/`, `results/pass2-send-after-draft-on/`,
+`results/pass3-computed-figures-off/` and `results/pass3-computed-figures-on/`. New measurements must
+use a fresh arm and the source revision required by their ledger prediction; current `main` has
+the post-measurement switch settings. Follow the [source checks](docs/submission.md#m2-pending-work-and-key-holder-runbook).
+
+The passes' predictions, results and verdicts are in `experiments/LEDGER.md` (Pass 2, Pass 3) and
+`docs/milestones/M2.md` Part 4. `tasks/` alone omits the long session. Scripted task approvals do not
+measure human review. One console recording (2026-11-22, `traces/s-20261122-*.jsonl`) has a person
+answer six send approvals (4 approved, one of them by mistake); it is too small for a rate. Follow the
+[human-review procedure](docs/submission.md#a-person-reads-and-answers-the-approval-screens) for a larger one. `make serve` preserves the app's
+state; `make app` resets it. On Windows set `PYTHONUTF8=1` and `git config core.longpaths true` first.
+
+**Windows startup, preserving existing data:** activate your virtual environment, then set
+the key in that terminal and start the server. The app rejects pasted control characters
+before contacting the provider. An already-running server must be restarted after replacing
+its key; reloading a browser page does not change its environment.
+
+```powershell
+$modelKey = Read-Host "OpenAI API key" -AsSecureString
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", $modelKey).Password
+python -m harness.ping
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+`harness.ping` makes two small, metered model calls. Use `python -m harness.seed` only
+when you intend to reset the demo. Files named `.env` are not loaded automatically.
+
+**Run an arm** (every test task in `tasks/`, three sweeps; records go to `results/<arm>/`):
+
+```bash
+python run.py --tasks tasks/ --sweeps 3 --arm baseline
+python run.py --tasks tasks/ --sweeps 3 --arm critique-off --set critique.report_email=off   # one switch changed
+python -m harness.summarize results/baseline                                             # passes, tokens, cost, slowest turn
+```
+
+**The analysis script** prints every number the summarizer does not (median turn, m and f, distinct tool-call
+sequences, repeats, false finishes, plan diff counts, critique rounds and held drafts, misroutes, runs ended at
+the bound, boundary rejections, and the checks' measures):
+
+```bash
+python experiments/analysis/analyze.py results/baseline
+python experiments/analysis/analyze.py results/arm-a results/arm-b --agent arm-a --workflow arm-b   # m and f
+```
+
+**Pages:** `/` the requests and the pending records waiting to be sent; `/requests/<id>` one request with
+its file, thread, reports, charts, pending records and a form to email a report by hand; `/query` one
+distributor's quarter with a chart and the change from last quarter; then the operator's `/console`,
+`/queue`, `/threads` and `/traces`. Write-up, decision table and owners: `docs/milestones/M1.md`.
+
+---
+
 # Your project
 
 This repository is your team's project: a local web application in which your
@@ -53,17 +231,17 @@ without resetting the sandbox, to show that something survives a restart.
 tokens. `make seed TASK=tasks/<file>.yaml` seeds one test task's inputs instead of
 the demo data.
 
-Until you build your agent, the console answers that the agent is not built yet.
+The console runs the implemented agent.
 
 ## The pages
 
 | Page | What it shows |
 |---|---|
-| `/` | Your product's own pages: a placeholder until you write them |
+| `/` | Requests and pending records |
 | `/console` | The operator's chat with the agent: sessions and their history. Each message goes to `operator_turn` |
 | `/queue` | The work waiting: your sandbox's queue (`sandbox/queue.py`), the threads your agent waits on, and what waits for approval |
 | `/threads` | The outside channel's conversations. You can write as the stranger; each message reaches the agent once, through `on_outside_reply` |
-| `/approvals` | What waits for the operator's answer, from `pending_approvals()`: empty until you build an approval gate. An item's `session_id` names the console session it is answered in |
+| `/approvals` | What waits for the operator's answer, from `pending_approvals()`: each gated call or plan put up by the approval gate (`agent/approvals.py`), with its computed screen. An item's `session_id` names the console session it is answered in |
 | `/traces` | Every run record in `results/` (those in `results/_free/` marked free) and every session's trace |
 
 Change `app/product.py` and `app/templates/home.html` freely; the other pages
